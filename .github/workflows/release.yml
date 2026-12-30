@@ -1,0 +1,15 @@
+name: release
+on: { schedule: [{ cron: '17 5 * * 1,4' }], push: { paths: ['tools/release.py', '.github/workflows/release.yml'] }, workflow_dispatch: {} }
+permissions: { contents: write }
+concurrency: site
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: git clone -q --depth 1 -b site "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" site
+      - run: python3 tools/release.py site/release.json
+      - run: |
+          cd site; git config user.name Ces107; git config user.email 145301084+Ces107@users.noreply.github.com; git add release.json
+          git diff --cached --quiet || { git commit -q --amend -m "Names of the places of the world"; git push -q --force origin site; }
