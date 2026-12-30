@@ -32,6 +32,7 @@ for l in open(get('admin1CodesASCII.txt'), encoding='utf8'): a = l.rstrip('\n').
 P = {}; byc = collections.Counter(); T = {}; first_of = {}   # T: municipalities; first_of: the largest place of each
 for r in lines('allCountries.zip', 'allCountries.txt'):
     if r[6] == 'P' and r[7] not in GONE and r[8]: P[int(r[0])] = (r[1], r[8], reg.get(r[8] + '.' + r[10], ''), round(float(r[4]) * 1e4), round(float(r[5]) * 1e4), int(r[14] or 0), r[7]); byc[r[8]] += 1
+    if int(r[0]) in P:
         for c in {tuple(r[8:9] + r[10:10 + k]) for k in (2, 3, 4) if r[9 + k]}:
             if c not in first_of or P[first_of[c]][5] < P[int(r[0])][5]: first_of[c] = int(r[0])
     elif r[7] in ('ADM3', 'ADM4') or r[7] == 'ADM2' and r[8] == 'JP': k = int(r[7][3]); T[int(r[0])] = (tuple(r[8:9] + r[10:10 + k]), r[1], r[8])
