@@ -1,11 +1,13 @@
 """The search of any town of the world, as small files that a page asks for while somebody types. No server.    python tools/names.py <folder out>
 Takes GeoNames (CC BY 4.0): every place where people live or lived until now, with its names in all languages and alphabets.
-A name is kept by its key: no accents, small letters, letters and figures only. The files are a tree by the first letters of the key:
-  n/<code>.gz    code = the letters, each as its hexadecimal number joined by '-'. JSON {r: [regions], t: [rows]} : ALL the names that begin so, or, when they are more than LEAF, the TOP best known
-  tree.gz        {code: 1 when the file has everything, 0 when it has only the best known}
+A name is kept by its key: no accents, small letters, letters and figures only. All the names in the order of their keys are cut in blocks:
+  index.gz     {k: [the first key of each block], t: [beginnings that have a file of their own]}
+  b/<n>.gz     block n: {r: [regions], t: [rows]}
+  t/<code>.gz  the best known names with that beginning, for those that fill more than two blocks (first the ones called exactly so). code = its letters as hexadecimal numbers joined by '-'
+  i/<n>.gz     the places whose number in GeoNames divided by 3000 is n: {r: [regions], p: {number: row without the number}}, for a link
 Row: [name, country, region (its place in r), latitude and longitude * 10000, number in GeoNames, people, the name it has there if it is another one]"""
-import collections, csv, gzip, io, json, os, pathlib, re, sys, time, unicodedata, urllib.request as u, zipfile
-OUT = pathlib.Path(sys.argv[1]); LEAF, TOP = 1500, 80; G = 'https://download.geonames.org/export/dump/'; t0 = time.time()
+import collections, csv, gzip, heapq, io, json, os, pathlib, re, sys, time, unicodedata, urllib.request as u, zipfile
+OUT = pathlib.Path(sys.argv[1]); BLOCK, TOP, OWN = 1400, 100, 500; G = 'https://download.geonames.org/export/dump/'; t0 = time.time()
 GONE = {'PPLH', 'PPLQ', 'PPLW', 'PPLCH'}; NOT = {'link', 'post', 'iata', 'icao', 'faac', 'tcid', 'unlc', 'abbr', 'wkdt', 'phon', 'piny', 'fr_1793'}
 
 
@@ -38,31 +40,41 @@ for r in lines('alternateNamesV2.zip', 'alternateNamesV2.txt'):
     if k and k not in N[i]: N[i][k] = r[3]; alt += 1
 print(alt, 'other names', '%.0f s' % (time.time() - t0), flush=True)
 A = [(k, i, n) for i, d in N.items() for k, n in d.items() if k]; del N; A.sort(); print(len(A), 'names', '%.0f s' % (time.time() - t0), flush=True)
-code = lambda s: '-'.join('%x' % ord(c) for c in s); tree = {}; size = files = 0; big = 0; (OUT / 'n').mkdir(parents=True, exist_ok=True)
+code = lambda s: '-'.join('%x' % ord(c) for c in s); size = collections.Counter(); files = collections.Counter(); big = 0
 
 
-def write(pre, L, whole):
-    global size, files, big
+def save(f, o):
+    global big
+    b = gzip.compress(json.dumps(o, ensure_ascii=False, separators=(',', ':')).encode(), 9, mtime=0); p = OUT / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(b); size[f[0]] += len(b); files[f[0]] += 1; big = max(big, len(b))
+
+
+def pack(L):
     R = {}; rows = []
-    for k, i, n in L:
-        p = P[i]; q = R.setdefault(p[2], len(R)); row = [n, p[1], q, p[3], p[4], i, p[5]]; rows.append(row + [p[0]] if n != p[0] else row)
-    b = gzip.compress(json.dumps(dict(r=list(R), t=rows), ensure_ascii=False, separators=(',', ':')).encode(), 9, mtime=0); (OUT / 'n' / (code(pre) + '.gz')).write_bytes(b); size += len(b); files += 1; big = max(big, len(b)); tree[code(pre)] = int(whole)
+    for k, i, n in L: p = P[i]; q = R.setdefault(p[2], len(R)); row = [n, p[1], q, p[3], p[4], i, p[5]]; rows.append(row + [p[0]] if n != p[0] else row)
+    return dict(r=list(R), t=rows)
 
 
 best = lambda a: (-P[a[1]][5], P[a[1]][6] == 'PPLX', len(a[0]), a[0], a[1])
+first = [A[j][0] for j in range(0, len(A), BLOCK)]
+for n, j in enumerate(range(0, len(A), BLOCK)): save('b/%d.gz' % n, pack(A[j:j + BLOCK]))
+tops = []
 
 
-def split(pre, L):
-    same = all(k == pre for k, _, _ in L)
-    if len(L) <= LEAF or same or len(pre) > 30: write(pre, sorted(L, key=best), 1); return
-    n = len(pre); own = [a for a in L if a[0] == pre]   # called exactly so: they stay in this file, all of them
-    if pre: write(pre, sorted(own, key=best) + [a for a in sorted(L, key=best)[:TOP + len(own)] if a[0] != pre][:TOP], 0)
-    H = collections.defaultdict(list)
-    for a in L:
-        if len(a[0]) > n: H[a[0][n]].append(a)
-    for c, v in H.items(): split(pre + c, v)
+def top(pre, a, b):   # A[a:b] are the names that begin so
+    if b - a <= 2 * BLOCK or len(pre) > 40: return
+    n = len(pre); j = a
+    if n:
+        L = A[a:b]; own = heapq.nsmallest(OWN, (v for v in L if v[0] == pre), key=best); rest = heapq.nsmallest(TOP, (v for v in L if v[0] != pre), key=best); save('t/%s.gz' % code(pre), pack(own + rest)); tops.append(pre)
+    while j < b and len(A[j][0]) == n: j += 1
+    while j < b:
+        c = A[j][0][n]; e = j
+        while e < b and A[e][0][n] == c: e += 1
+        top(pre + c, j, e); j = e
 
 
-split('', A); (OUT / 'tree.gz').write_bytes(gzip.compress(json.dumps(tree, separators=(',', ':')).encode(), 9, mtime=0))
-json.dump(dict(places=len(P), names=len(A), files=files, bytes=size, largest=big, tree=(OUT / 'tree.gz').stat().st_size, countries=byc.most_common()), open(OUT / 'count.json', 'w'))
-print(files, 'files', round(size / 1e6), 'MB, the largest', big, 'tree', (OUT / 'tree.gz').stat().st_size, '%.0f s' % (time.time() - t0)); print(byc.most_common(25), len(byc))
+top('', 0, len(A)); G = collections.defaultdict(list)
+for i in P: G[i // 3000].append(i)
+for g, L in G.items():
+    R = {}; save('i/%d.gz' % g, dict(p={i: [P[i][0], P[i][1], R.setdefault(P[i][2], len(R)), P[i][3], P[i][4], P[i][5]] for i in L}, r=list(R)))
+save('index.gz', dict(k=first, t=tops)); json.dump(dict(places=len(P), names=len(A), files=dict(files), bytes=dict(size), largest=big, countries=byc.most_common()), open(OUT / 'count.json', 'w'))
+print(dict(files), {k: round(v / 1e6, 2) for k, v in size.items()}, 'MB, the largest', big, '%.0f s' % (time.time() - t0)); print(byc.most_common(25), len(byc))
