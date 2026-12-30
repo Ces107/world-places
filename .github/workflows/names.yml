@@ -15,4 +15,5 @@ jobs:
       - run: |
           cp README.md site/; touch site/.nojekyll; cd site; git init -q -b site; git config user.name Ces107; git config user.email 145301084+Ces107@users.noreply.github.com
           git add -A; git commit -qm "Names of the places of the world"; git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" site:site
-      - run: curl -s -f -X POST -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/pages/builds"
+      - run: |   # a push made by a job does not always wake Pages
+          curl -s -f -X POST -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/pages/builds"

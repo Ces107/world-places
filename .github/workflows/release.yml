@@ -13,4 +13,5 @@ jobs:
       - run: |
           cd site; git config user.name Ces107; git config user.email 145301084+Ces107@users.noreply.github.com; git add release.json
           git diff --cached --quiet || { git commit -q --amend -m "Names of the places of the world"; git push -q --force origin site; }
-      - run: curl -s -f -X POST -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/pages/builds"   # a push made by a job does not always wake Pages
+      - run: |   # a push made by a job does not always wake Pages
+          curl -s -f -X POST -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/pages/builds"
