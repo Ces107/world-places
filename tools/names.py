@@ -1,6 +1,7 @@
 """The search of any town of the world, as small files that a page asks for while somebody types. No server.    python tools/names.py <folder out>
 Takes GeoNames (CC BY 4.0): every place where people live or lived until now, with its names in all languages and alphabets.
 A name is kept by its key: no accents, small letters, letters and figures only. All the names in the order of their keys are cut in blocks:
+  regions.gz   {country|region: {language: its name}}
   index.gz     {k: [the first key of each block], t: [beginnings that have a file of their own]}
   b/<n>.gz     block n: {r: [regions], t: [rows]}
   t/<code>.gz  the best known names with that beginning, for those that fill more than two blocks (first the ones called exactly so). code = its letters as hexadecimal numbers joined by '-'
@@ -26,19 +27,30 @@ def lines(z, n):
         for l in io.TextIOWrapper(g, 'utf8', newline='\n'): yield l.rstrip('\n').split('\t')
 
 
-reg = {a[0]: a[1] for a in (l.split('\t') for l in open(get('admin1CodesASCII.txt'), encoding='utf8'))}
-P = {}; byc = collections.Counter()
+reg = {}; regid = {}
+for l in open(get('admin1CodesASCII.txt'), encoding='utf8'): a = l.rstrip('\n').split('\t'); reg[a[0]] = a[1]; regid[int(a[3])] = a[0][:2] + '|' + a[1]
+P = {}; byc = collections.Counter(); T = {}; first_of = {}   # T: municipalities; first_of: the largest place of each
 for r in lines('allCountries.zip', 'allCountries.txt'):
     if r[6] == 'P' and r[7] not in GONE and r[8]: P[int(r[0])] = (r[1], r[8], reg.get(r[8] + '.' + r[10], ''), round(float(r[4]) * 1e4), round(float(r[5]) * 1e4), int(r[14] or 0), r[7]); byc[r[8]] += 1
+        for c in {tuple(r[8:9] + r[10:10 + k]) for k in (2, 3, 4) if r[9 + k]}:
+            if c not in first_of or P[first_of[c]][5] < P[int(r[0])][5]: first_of[c] = int(r[0])
+    elif r[7] in ('ADM3', 'ADM4') or r[7] == 'ADM2' and r[8] == 'JP': k = int(r[7][3]); T[int(r[0])] = (tuple(r[8:9] + r[10:10 + k]), r[1], r[8])
+T = {i: (first_of[c], n) for i, (c, n, _) in T.items() if c in first_of}   # the name of a municipality leads to its largest place
 print(len(P), 'places', len(byc), 'countries', sum(p[5] > 0 for p in P.values()), 'with people', '%.0f s' % (time.time() - t0), flush=True)
 N = collections.defaultdict(dict); alt = 0   # place -> key -> name
 for i, p in P.items(): N[i][key(p[0])] = p[0]
+later = [(i, n) for i, n in T.values()]; R6 = collections.defaultdict(dict); LANG = 'es fr de pt it ja nl pl tr id ru ar ko zh hi'.split()
 for r in lines('alternateNamesV2.zip', 'alternateNamesV2.txt'):
     i = int(r[1])
+    if i in regid and r[2] in LANG and not (len(r) > 7 and r[7] == '1') and not (len(r) > 6 and r[6] == '1') and (r[2] not in R6[regid[i]] or r[4] == '1'): R6[regid[i]][r[2]] = r[3]
+    if i in T and r[2] not in NOT and len(r[3]) <= 60 and not (len(r) > 7 and r[7] == '1'): later.append((T[i][0], r[3])); continue
     if i not in P or r[2] in NOT or (len(r) > 7 and r[7] == '1') or (len(r) > 6 and r[6] == '1') or len(r[3]) > 60: continue
     k = key(r[3])
     if k and k not in N[i]: N[i][k] = r[3]; alt += 1
-print(alt, 'other names', '%.0f s' % (time.time() - t0), flush=True)
+for i, n in later:
+    k = key(n)
+    if k and k not in N[i]: N[i][k] = n; alt += 1
+print(len(T), 'municipalities', len(R6), 'regions', alt, 'other names', '%.0f s' % (time.time() - t0), flush=True)
 A = [(k, i, n) for i, d in N.items() for k, n in d.items() if k]; del N; A.sort(); print(len(A), 'names', '%.0f s' % (time.time() - t0), flush=True)
 code = lambda s: '-'.join('%x' % ord(c) for c in s); size = collections.Counter(); files = collections.Counter(); big = 0
 
@@ -76,5 +88,5 @@ top('', 0, len(A)); G = collections.defaultdict(list)
 for i in P: G[i // 3000].append(i)
 for g, L in G.items():
     R = {}; save('i/%d.gz' % g, dict(p={i: [P[i][0], P[i][1], R.setdefault(P[i][2], len(R)), P[i][3], P[i][4], P[i][5]] for i in L}, r=list(R)))
-save('index.gz', dict(k=first, t=tops)); json.dump(dict(places=len(P), names=len(A), files=dict(files), bytes=dict(size), largest=big, countries=byc.most_common()), open(OUT / 'count.json', 'w'))
+save('regions.gz', {k: {l: n for l, n in v.items() if n != k[3:]} for k, v in R6.items()}); save('index.gz', dict(k=first, t=tops)); json.dump(dict(places=len(P), names=len(A), files=dict(files), bytes=dict(size), largest=big, countries=byc.most_common()), open(OUT / 'count.json', 'w'))
 print(dict(files), {k: round(v / 1e6, 2) for k, v in size.items()}, 'MB, the largest', big, '%.0f s' % (time.time() - t0)); print(byc.most_common(25), len(byc))
