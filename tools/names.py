@@ -29,14 +29,16 @@ def lines(z, n):
 
 reg = {}; regid = {}
 for l in open(get('admin1CodesASCII.txt'), encoding='utf8'): a = l.rstrip('\n').split('\t'); reg[a[0]] = a[1]; regid[int(a[3])] = a[0][:2] + '|' + a[1]
-P = {}; byc = collections.Counter(); T = {}; first_of = {}   # T: municipalities; first_of: the largest place of each
+P = {}; byc = collections.Counter(); T = {}; first_of = {}; without = collections.defaultdict(list)   # T: municipalities; first_of: the largest place of each; without: those of which nobody says the people
 for r in lines('allCountries.zip', 'allCountries.txt'):
     if r[6] == 'P' and r[7] not in GONE and r[8]: P[int(r[0])] = (r[1], r[8], reg.get(r[8] + '.' + r[10], ''), round(float(r[4]) * 1e4), round(float(r[5]) * 1e4), int(r[14] or 0), r[7]); byc[r[8]] += 1
     if int(r[0]) in P:
         for c in {tuple(r[8:9] + r[10:10 + k]) for k in (2, 3, 4) if r[9 + k]}:
             if c not in first_of or P[first_of[c]][5] < P[int(r[0])][5]: first_of[c] = int(r[0])
-    elif r[7] in ('ADM3', 'ADM4') or r[7] == 'ADM2' and r[8] == 'JP': k = int(r[7][3]); T[int(r[0])] = (tuple(r[8:9] + r[10:10 + k]), r[1], r[8])
-T = {i: (first_of[c], n) for i, (c, n, _) in T.items() if c in first_of}   # the name of a municipality leads to its largest place
+            if not P[int(r[0])][5]: without[c].append(int(r[0]))
+    elif r[7] in ('ADM3', 'ADM4') or r[7] == 'ADM2' and r[8] == 'JP': k = int(r[7][3]); T[int(r[0])] = (tuple(r[8:9] + r[10:10 + k]), r[1], float(r[4]) * 1e4, float(r[5]) * 1e4)
+T = {i: (first_of[c] if P[first_of[c]][5] else min(without[c], key=lambda p: (P[p][3] - y) ** 2 + ((P[p][4] - x) * .8) ** 2), n) for i, (c, n, y, x) in T.items() if c in first_of}; del without
+# the name of a municipality leads to its largest place, or to the one nearest to its point when nobody says the people
 print(len(P), 'places', len(byc), 'countries', sum(p[5] > 0 for p in P.values()), 'with people', '%.0f s' % (time.time() - t0), flush=True)
 N = collections.defaultdict(dict); alt = 0   # place -> key -> name
 for i, p in P.items(): N[i][key(p[0])] = p[0]
