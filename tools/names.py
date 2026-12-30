@@ -6,7 +6,7 @@ A name is kept by its key: no accents, small letters, letters and figures only. 
   b/<n>.gz     block n: {r: [regions], t: [rows]}
   t/<code>.gz  the best known names with that beginning, for those that fill more than two blocks (first the ones called exactly so). code = its letters as hexadecimal numbers joined by '-'
   i/<n>.gz     the places whose number in GeoNames divided by 3000 is n: {r: [regions], p: {number: row without the number}}, for a link
-Row: [name, country, region (its place in r), latitude and longitude * 10000, number in GeoNames, people, the name it has there if it is another one]"""
+Row: [name, country, region (its place in r), latitude and longitude * 10000, number in GeoNames, people, the name it has there if it is another one, 1 if the name is the one of its municipality]"""
 import collections, csv, gzip, heapq, io, json, os, pathlib, re, sys, time, unicodedata, urllib.request as u, zipfile
 OUT = pathlib.Path(sys.argv[1]); BLOCK, TOP, OWN = 1400, 100, 500; G = 'https://download.geonames.org/export/dump/'; t0 = time.time()
 GONE = {'PPLH', 'PPLQ', 'PPLW', 'PPLCH'}; NOT = {'link', 'post', 'iata', 'icao', 'faac', 'tcid', 'unlc', 'abbr', 'wkdt', 'phon', 'piny', 'fr_1793'}
@@ -50,9 +50,10 @@ for r in lines('alternateNamesV2.zip', 'alternateNamesV2.txt'):
     if i not in P or r[2] in NOT or (len(r) > 7 and r[7] == '1') or (len(r) > 6 and r[6] == '1') or len(r[3]) > 60: continue
     k = key(r[3])
     if k and k not in N[i]: N[i][k] = r[3]; alt += 1
+whole = set()   # names of a municipality, not of the place they lead to
 for i, n in later:
     k = key(n)
-    if k and k not in N[i]: N[i][k] = n; alt += 1
+    if k and k not in N[i]: N[i][k] = n; alt += 1; whole.add((i, n))
 print(len(T), 'municipalities', len(R6), 'regions', alt, 'other names', '%.0f s' % (time.time() - t0), flush=True)
 A = [(k, i, n) for i, d in N.items() for k, n in d.items() if k]; del N; A.sort(); print(len(A), 'names', '%.0f s' % (time.time() - t0), flush=True)
 code = lambda s: '-'.join('%x' % ord(c) for c in s); size = collections.Counter(); files = collections.Counter(); big = 0
@@ -65,7 +66,7 @@ def save(f, o):
 
 def pack(L):
     R = {}; rows = []
-    for k, i, n in L: p = P[i]; q = R.setdefault(p[2], len(R)); row = [n, p[1], q, p[3], p[4], i, p[5]]; rows.append(row + [p[0]] if n != p[0] else row)
+    for k, i, n in L: p = P[i]; q = R.setdefault(p[2], len(R)); row = [n, p[1], q, p[3], p[4], i, p[5]]; rows.append(row + [p[0]] + [1] * ((i, n) in whole) if n != p[0] else row)
     return dict(r=list(R), t=rows)
 
 
